@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/FoodDelivery.Api/FoodDelivery.Api.csproj" />
+    <Project Path="src/FoodDelivery.Application/FoodDelivery.Application.csproj" />
+    <Project Path="src/FoodDelivery.Contracts/FoodDelivery.Contracts.csproj" />
+    <Project Path="src/FoodDelivery.Domain/FoodDelivery.Domain.csproj" />
+    <Project Path="src/FoodDelivery.Infrastructure/FoodDelivery.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FoodDelivery.IntegrationTests/FoodDelivery.IntegrationTests.csproj" />
+    <Project Path="tests/FoodDelivery.UnitTests/FoodDelivery.UnitTests.csproj" />
+  </Folder>
+</Solution>
