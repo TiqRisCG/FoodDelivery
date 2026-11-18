@@ -2,14 +2,10 @@
 
 public enum OrderStatus
 {
-    Pending = 0,
-    Confirmed = 1,
-    Preparing = 2,
-    Ready = 3,
-    AssignedToCourier = 4,
-    PickedUp = 5,
-    OnTheWay = 6,
-    Delivered = 7,
-    Cancelled = 8,
-    Rejected = 9
+    Pending = 1,      // Sipariş alındı, restoran onayı bekliyor
+    Confirmed = 2,    // Restoran onayladı
+    Preparing = 3,    // Hazırlanıyor
+    OnTheWay = 4,     // Kurye yola çıktı
+    Delivered = 5,    // Teslim edildi
+    Cancelled = 6     // İptal edildi
 }
