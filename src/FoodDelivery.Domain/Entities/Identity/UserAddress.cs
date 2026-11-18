@@ -15,7 +15,15 @@ public class UserAddress : BaseEntity
 
     private UserAddress() { } // EF Core için
 
-    public UserAddress(Guid userId, string title, string city, string district, string fullAddress, bool isDefault = false)
+    public UserAddress(
+        Guid userId,
+        string title,
+        string city,
+        string district,
+        string fullAddress,
+        bool isDefault = false,
+        double? latitude = null,
+        double? longitude = null)
     {
         UserId = userId;
         Title = title;
@@ -23,5 +31,10 @@ public class UserAddress : BaseEntity
         District = district;
         FullAddress = fullAddress;
         IsDefault = isDefault;
+        Latitude = latitude;
+        Longitude = longitude;
     }
+
+    public void SetDefault() => IsDefault = true;
+    public void UnsetDefault() => IsDefault = false;
 }
