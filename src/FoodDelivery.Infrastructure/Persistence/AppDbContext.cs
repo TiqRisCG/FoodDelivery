@@ -1,4 +1,5 @@
 ﻿using FoodDelivery.Domain.Entities.Identity;
+using FoodDelivery.Domain.Entities.Restaurants;
 using FoodDelivery.Infrastructure.Identity;
 using FoodDelivery.Application.Common.Interfaces;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -12,6 +13,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 {
     public DbSet<UserAddress> UserAddresses => Set<UserAddress>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+
+    public DbSet<Restaurant> Restaurants => Set<Restaurant>();
+    public DbSet<MenuCategory> MenuCategories => Set<MenuCategory>();
+    public DbSet<MenuItem> MenuItems => Set<MenuItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
