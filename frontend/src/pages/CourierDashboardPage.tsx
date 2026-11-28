@@ -193,7 +193,7 @@ export function CourierDashboardPage() {
   });
 
   const periodEarnings = filteredCompletedDeliveries.reduce(
-    (sum, o) => sum + (Number(o.deliveryFee) || 20),
+    (sum, o) => sum + (Number(o.deliveryFee) || 2),
     0
   );
 
