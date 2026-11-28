@@ -23,22 +23,29 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
 
 // Web + Mobil Uygulama (Capacitor Android/iOS) İçin CORS Politikası
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-    ?? new[]
+var configuredOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+var allowedOrigins = configuredOrigins
+    .Concat(new[]
     {
+        "https://food-delivery-puce-mu.vercel.app",
         "http://localhost:3000",
         "http://localhost:5173",
         "http://localhost:4200",
         "http://localhost",
         "https://localhost",
         "capacitor://localhost"
-    };
+    })
+    .Select(o => o.Trim().TrimEnd('/'))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("FrontendPolicy", policy =>
     {
-        policy.WithOrigins(allowedOrigins)
+        policy.SetIsOriginAllowed(origin =>
+                allowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase) ||
+                origin.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase))
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
@@ -83,6 +90,7 @@ using (var scope = app.Services.CreateScope())
 }
 await DbInitializer.SeedAsync(app.Services);
 
+app.UseCors("FrontendPolicy");
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
@@ -99,7 +107,6 @@ if (!Directory.Exists(wwwrootPath))
 }
 
 app.UseStaticFiles();
-app.UseCors("FrontendPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
