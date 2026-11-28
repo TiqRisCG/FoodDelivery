@@ -1,5 +1,5 @@
 # 1. Build Aşaması
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /app
 
 # Proje dosyalarını kopyala ve bağımlılıkları yükle
@@ -16,7 +16,7 @@ WORKDIR /app/src/FoodDelivery.Api
 RUN dotnet publish -c Release -o /out
 
 # 2. Çalıştırma (Runtime) Aşaması
-FROM mcr.microsoft.com/dotnet/aspnet:9.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /out .
 
