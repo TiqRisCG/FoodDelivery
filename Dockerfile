@@ -1,4 +1,4 @@
-# 1. Build Aşaması
+﻿# 1. Build Aşaması
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /app
 
