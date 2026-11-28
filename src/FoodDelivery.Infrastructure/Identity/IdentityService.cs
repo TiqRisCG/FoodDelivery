@@ -32,7 +32,8 @@ public class IdentityService(
             UserName = request.Email,
             Email = request.Email,
             FullName = request.FullName,
-            EmailConfirmed = true
+            EmailConfirmed = true,
+            IsActive = false // Yönetici onayı bekleyecek
         };
 
         var createResult = await userManager.CreateAsync(user, request.Password);
@@ -44,19 +45,32 @@ public class IdentityService(
 
         await userManager.AddToRoleAsync(user, request.Role);
 
-        var authResponse = await GenerateTokensAsync(user, request.Role, cancellationToken);
-        return Result<AuthResponse>.Success(authResponse);
+        // Onaylanmamış kullanıcıya token verilmez
+        var pendingResponse = new AuthResponse(
+            user.Id,
+            user.FullName,
+            user.Email!,
+            request.Role,
+            string.Empty,
+            string.Empty,
+            DateTime.UtcNow
+        );
+
+        return Result<AuthResponse>.Success(pendingResponse);
     }
 
     public async Task<Result<AuthResponse>> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
     {
         var user = await userManager.FindByEmailAsync(request.Email);
-        if (user is null || !user.IsActive)
+        if (user is null)
             return Result<AuthResponse>.Failure("Geçersiz e-posta veya şifre.");
 
         var isPasswordValid = await userManager.CheckPasswordAsync(user, request.Password);
         if (!isPasswordValid)
             return Result<AuthResponse>.Failure("Geçersiz e-posta veya şifre.");
+
+        if (!user.IsActive)
+            return Result<AuthResponse>.Failure("Hesabınız henüz yönetici tarafından onaylanmadı. Onay sonrası giriş yapabilirsiniz.");
 
         var roles = await userManager.GetRolesAsync(user);
         var role = roles.FirstOrDefault() ?? "Customer";

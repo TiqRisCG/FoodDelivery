@@ -3,6 +3,7 @@ using FoodDelivery.Application;
 using FoodDelivery.Infrastructure;
 using FoodDelivery.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using Serilog;
@@ -21,12 +22,23 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
 
-// Frontend İstekleri İçin CORS Politikası
+// Web + Mobil Uygulama (Capacitor Android/iOS) İçin CORS Politikası
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? new[]
+    {
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://localhost:4200",
+        "http://localhost",
+        "https://localhost",
+        "capacitor://localhost"
+    };
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("FrontendPolicy", policy =>
     {
-        policy.WithOrigins("http://localhost:3000", "http://localhost:5173", "http://localhost:4200")
+        policy.WithOrigins(allowedOrigins)
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
@@ -63,7 +75,12 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
-// Başlangıç rolleri ve default Admin kullanıcısını oluştur
+// Canlı veritabanında bekleyen migration'ları uygula ve Admin kullanıcısını oluştur
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await db.Database.MigrateAsync();
+}
 await DbInitializer.SeedAsync(app.Services);
 
 app.UseExceptionHandler();
@@ -74,7 +91,14 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference();
 }
 
-app.UseHttpsRedirection();
+// Bulut sunucularda (Render/Railway) yüklenen dosyalar için wwwroot klasörünü garantiye al
+var wwwrootPath = Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
+if (!Directory.Exists(wwwrootPath))
+{
+    Directory.CreateDirectory(wwwrootPath);
+}
+
+app.UseStaticFiles();
 app.UseCors("FrontendPolicy");
 app.UseAuthentication();
 app.UseAuthorization();

@@ -1,10 +1,39 @@
 using FoodDelivery.Application.Common.Interfaces;
 using FoodDelivery.Contracts.Orders;
+using FoodDelivery.Domain.Entities.Orders;
 using FoodDelivery.Domain.Enums;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
 namespace FoodDelivery.Application.Features.Orders;
+
+internal static class OrderMapper
+{
+    public static OrderResponse ToResponse(Order o) => new(
+        o.Id,
+        o.OrderNumber,
+        o.RestaurantId,
+        o.RestaurantName,
+        o.DeliveryTitle,
+        o.DeliveryCity,
+        o.DeliveryDistrict,
+        o.DeliveryFullAddress,
+        o.CustomerNote,
+        o.SubTotal,
+        o.DeliveryFee,
+        o.TotalAmount,
+        o.Status.ToString(),
+        o.CreatedAtUtc,
+        o.DeliveredAtUtc,
+        o.Items.Select(i => new OrderItemResponse(
+            i.Id,
+            i.MenuItemId,
+            i.MenuItemName,
+            i.UnitPrice,
+            i.Quantity,
+            i.TotalPrice)).ToList(),
+        o.ReceiptImageUrl);
+}
 
 public record GetMyOrdersQuery : IRequest<List<OrderResponse>>;
 
@@ -15,39 +44,41 @@ public class GetMyOrdersQueryHandler(
 {
     public async Task<List<OrderResponse>> Handle(GetMyOrdersQuery request, CancellationToken cancellationToken)
     {
-        var customerId = currentUserService.UserId
+        var userId = currentUserService.UserId
             ?? throw new UnauthorizedAccessException("Kullanıcı oturumu bulunamadı.");
 
-        var orders = await dbContext.Orders
+        var role = currentUserService.Role;
+
+        IQueryable<Order> query = dbContext.Orders
             .AsNoTracking()
-            .Include(o => o.Items)
-            .Where(o => o.CustomerId == customerId)
+            .Include(o => o.Items);
+
+        if (role == UserRoleNames.Courier)
+        {
+            query = query.Where(o =>
+                o.CourierId == userId ||
+                (o.CourierId == null && (o.Status == OrderStatus.Confirmed || o.Status == OrderStatus.Preparing)));
+        }
+        else if (role == UserRoleNames.RestaurantOwner)
+        {
+            var ownedRestaurantIds = await dbContext.Restaurants
+                .AsNoTracking()
+                .Where(r => r.OwnerId == userId)
+                .Select(r => r.Id)
+                .ToListAsync(cancellationToken);
+
+            query = query.Where(o => ownedRestaurantIds.Contains(o.RestaurantId));
+        }
+        else
+        {
+            query = query.Where(o => o.CustomerId == userId);
+        }
+
+        var orders = await query
             .OrderByDescending(o => o.CreatedAtUtc)
             .ToListAsync(cancellationToken);
 
-        return orders.Select(o => new OrderResponse(
-            o.Id,
-            o.OrderNumber,
-            o.RestaurantId,
-            o.RestaurantName,
-            o.DeliveryTitle,
-            o.DeliveryCity,
-            o.DeliveryDistrict,
-            o.DeliveryFullAddress,
-            o.CustomerNote,
-            o.SubTotal,
-            o.DeliveryFee,
-            o.TotalAmount,
-            o.Status.ToString(),
-            o.CreatedAtUtc,
-            o.DeliveredAtUtc,
-            o.Items.Select(i => new OrderItemResponse(
-                i.Id,
-                i.MenuItemId,
-                i.MenuItemName,
-                i.UnitPrice,
-                i.Quantity,
-                i.TotalPrice)).ToList())).ToList();
+        return orders.Select(OrderMapper.ToResponse).ToList();
     }
 }
 
@@ -82,28 +113,54 @@ public class UpdateOrderStatusCommandHandler(
         order.UpdateStatus(parsedStatus);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        return new OrderResponse(
-            order.Id,
-            order.OrderNumber,
-            order.RestaurantId,
-            order.RestaurantName,
-            order.DeliveryTitle,
-            order.DeliveryCity,
-            order.DeliveryDistrict,
-            order.DeliveryFullAddress,
-            order.CustomerNote,
-            order.SubTotal,
-            order.DeliveryFee,
-            order.TotalAmount,
-            order.Status.ToString(),
-            order.CreatedAtUtc,
-            order.DeliveredAtUtc,
-            order.Items.Select(i => new OrderItemResponse(
-                i.Id,
-                i.MenuItemId,
-                i.MenuItemName,
-                i.UnitPrice,
-                i.Quantity,
-                i.TotalPrice)).ToList());
+        return OrderMapper.ToResponse(order);
+    }
+}
+
+public record AssignCourierCommand(Guid OrderId) : IRequest<OrderResponse>;
+
+public class AssignCourierCommandHandler(
+    IAppDbContext dbContext,
+    ICurrentUserService currentUserService)
+    : IRequestHandler<AssignCourierCommand, OrderResponse>
+{
+    public async Task<OrderResponse> Handle(AssignCourierCommand request, CancellationToken cancellationToken)
+    {
+        var courierId = currentUserService.UserId
+            ?? throw new UnauthorizedAccessException("Kullanıcı oturumu bulunamadı.");
+
+        var order = await dbContext.Orders
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == request.OrderId, cancellationToken)
+            ?? throw new KeyNotFoundException("Sipariş bulunamadı.");
+
+        order.AssignCourier(courierId);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return OrderMapper.ToResponse(order);
+    }
+}
+
+public record CompleteDeliveryCommand(Guid OrderId) : IRequest<OrderResponse>;
+
+public class CompleteDeliveryCommandHandler(
+    IAppDbContext dbContext,
+    ICurrentUserService currentUserService)
+    : IRequestHandler<CompleteDeliveryCommand, OrderResponse>
+{
+    public async Task<OrderResponse> Handle(CompleteDeliveryCommand request, CancellationToken cancellationToken)
+    {
+        var courierId = currentUserService.UserId
+            ?? throw new UnauthorizedAccessException("Kullanıcı oturumu bulunamadı.");
+
+        var order = await dbContext.Orders
+            .Include(o => o.Items)
+            .FirstOrDefaultAsync(o => o.Id == request.OrderId, cancellationToken)
+            ?? throw new KeyNotFoundException("Sipariş bulunamadı.");
+
+        order.CompleteDelivery(courierId);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return OrderMapper.ToResponse(order);
     }
 }

@@ -20,6 +20,15 @@ public class RestaurantsController(ISender mediator) : ControllerBase
         return Ok(result);
     }
 
+    [HttpGet("my")]
+    [Authorize]
+    public async Task<ActionResult<List<RestaurantSummaryResponse>>> GetMyRestaurants(
+        CancellationToken cancellationToken)
+    {
+        var result = await mediator.Send(new GetMyRestaurantsQuery(), cancellationToken);
+        return Ok(result);
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<RestaurantDetailResponse>> GetRestaurantById(
         Guid id,
@@ -89,4 +98,21 @@ public class RestaurantsController(ISender mediator) : ControllerBase
 
         return Ok(result);
     }
+
+    [HttpPatch("{id:guid}/items/{itemId:guid}")]
+    [Authorize]
+    public async Task<IActionResult> UpdateMenuItem(
+        Guid id,
+        Guid itemId,
+        [FromBody] UpdateMenuItemRequest request,
+        CancellationToken cancellationToken)
+    {
+        await mediator.Send(
+            new UpdateMenuItemCommand(id, itemId, request.Price, request.IsAvailable),
+            cancellationToken);
+
+        return NoContent();
+    }
 }
+
+public record UpdateMenuItemRequest(decimal Price, bool IsAvailable);

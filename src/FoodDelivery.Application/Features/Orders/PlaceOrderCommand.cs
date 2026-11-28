@@ -33,6 +33,20 @@ public class PlaceOrderCommandHandler(
         if (!restaurant.IsActive)
             throw new InvalidOperationException("Restoran şu anda hizmet vermiyor.");
 
+        // Sepetteki ürünlerin güncel stok (IsAvailable) durumunu doğrula
+        var menuItemIds = cart.Items.Select(i => i.MenuItemId).Distinct().ToList();
+        var menuItems = await dbContext.MenuItems
+            .AsNoTracking()
+            .Where(m => menuItemIds.Contains(m.Id))
+            .ToListAsync(cancellationToken);
+
+        var unavailableItem = menuItems.FirstOrDefault(m => !m.IsAvailable);
+        if (unavailableItem is not null)
+        {
+            throw new InvalidOperationException(
+                $"Sepetinizdeki '{unavailableItem.Name}' ürünü tükendiği için sipariş tamamlanamıyor. Lütfen ürünü sepetten çıkarın.");
+        }
+
         if (cart.SubTotal < restaurant.MinOrderAmount)
             throw new InvalidOperationException($"Minimum sipariş tutarı ({restaurant.MinOrderAmount:C2}) karşılanmadı.");
 

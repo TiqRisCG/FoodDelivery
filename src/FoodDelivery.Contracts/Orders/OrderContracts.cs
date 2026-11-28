@@ -56,4 +56,5 @@ public record OrderResponse(
     string Status,
     DateTime CreatedAtUtc,
     DateTime? DeliveredAtUtc,
-    List<OrderItemResponse> Items);
+    List<OrderItemResponse> Items,
+    string? ReceiptImageUrl = null);

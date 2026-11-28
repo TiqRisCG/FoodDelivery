@@ -22,14 +22,17 @@ public static class DbInitializer
         }
 
         const string adminEmail = "admin@fooddelivery.com";
-        if (await userManager.FindByEmailAsync(adminEmail) is null)
+        var existingAdmin = await userManager.FindByEmailAsync(adminEmail);
+
+        if (existingAdmin is null)
         {
             var admin = new AppUser
             {
                 UserName = adminEmail,
                 Email = adminEmail,
                 FullName = "System Admin",
-                EmailConfirmed = true
+                EmailConfirmed = true,
+                IsActive = true
             };
 
             var result = await userManager.CreateAsync(admin, "Admin123!");
@@ -37,6 +40,11 @@ public static class DbInitializer
             {
                 await userManager.AddToRoleAsync(admin, UserRoleNames.Admin);
             }
+        }
+        else if (!existingAdmin.IsActive)
+        {
+            existingAdmin.IsActive = true;
+            await userManager.UpdateAsync(existingAdmin);
         }
     }
 }

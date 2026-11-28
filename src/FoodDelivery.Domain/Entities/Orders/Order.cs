@@ -10,15 +10,16 @@ public class Order : BaseEntity
     public string OrderNumber { get; private set; } = string.Empty;
     public Guid CustomerId { get; private set; }
     public Guid RestaurantId { get; private set; }
+    public Guid? CourierId { get; private set; }
     public string RestaurantName { get; private set; } = string.Empty;
 
-    // Teslimat adresi anlık görüntüsü (Kullanıcı adresi sonradan silse/değiştirse bile korunur)
     public string DeliveryTitle { get; private set; } = string.Empty;
     public string DeliveryCity { get; private set; } = string.Empty;
     public string DeliveryDistrict { get; private set; } = string.Empty;
     public string DeliveryFullAddress { get; private set; } = string.Empty;
 
     public string? CustomerNote { get; private set; }
+    public string? ReceiptImageUrl { get; private set; }
     public decimal SubTotal { get; private set; }
     public decimal DeliveryFee { get; private set; }
     public decimal TotalAmount { get; private set; }
@@ -73,6 +74,45 @@ public class Order : BaseEntity
         return order;
     }
 
+    public static Order CreatePhoneOrder(
+        Guid ownerUserId,
+        Guid restaurantId,
+        string restaurantName,
+        string customerName,
+        string customerPhone,
+        string deliveryCity,
+        string deliveryDistrict,
+        string deliveryFullAddress,
+        decimal subTotal,
+        decimal deliveryFee,
+        string? customerNote,
+        string? receiptImageUrl)
+    {
+        var order = new Order
+        {
+            Id = Guid.CreateVersion7(),
+            OrderNumber = $"TEL-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}",
+            CustomerId = ownerUserId,
+            RestaurantId = restaurantId,
+            RestaurantName = restaurantName,
+            DeliveryTitle = $"Telefon Siparişi ({customerName.Trim()})",
+            DeliveryCity = deliveryCity.Trim(),
+            DeliveryDistrict = deliveryDistrict.Trim(),
+            DeliveryFullAddress = string.IsNullOrWhiteSpace(deliveryFullAddress)
+                ? "Adisyon fotoğrafında belirtilmiştir"
+                : deliveryFullAddress.Trim(),
+            CustomerNote = $"[TEL: {customerPhone.Trim()} | {customerName.Trim()}]" +
+                (string.IsNullOrWhiteSpace(customerNote) ? "" : $" — {customerNote.Trim()}"),
+            ReceiptImageUrl = receiptImageUrl,
+            SubTotal = subTotal,
+            DeliveryFee = deliveryFee,
+            TotalAmount = subTotal + deliveryFee,
+            Status = OrderStatus.Preparing // Doğrudan kurye havuzuna hazır düşer
+        };
+
+        return order;
+    }
+
     public void UpdateStatus(OrderStatus newStatus)
     {
         if (Status is OrderStatus.Delivered or OrderStatus.Cancelled)
@@ -82,5 +122,25 @@ public class Order : BaseEntity
             DeliveredAtUtc = DateTime.UtcNow;
 
         Status = newStatus;
+    }
+
+    public void AssignCourier(Guid courierId)
+    {
+        if (CourierId.HasValue && CourierId != courierId)
+            throw new InvalidOperationException("Bu sipariş başka bir kurye tarafından üstlenilmiş.");
+
+        if (Status is OrderStatus.Delivered or OrderStatus.Cancelled)
+            throw new InvalidOperationException("Tamamlanmış veya iptal edilmiş sipariş üstlenilemez.");
+
+        CourierId = courierId;
+        Status = OrderStatus.OnTheWay;
+    }
+
+    public void CompleteDelivery(Guid courierId)
+    {
+        if (CourierId != courierId)
+            throw new UnauthorizedAccessException("Yalnızca üzerinize aldığınız siparişi teslim edebilirsiniz.");
+
+        UpdateStatus(OrderStatus.Delivered);
     }
 }
