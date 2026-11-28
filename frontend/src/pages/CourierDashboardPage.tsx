@@ -3,9 +3,9 @@ import { apiClient } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { playNotificationChime } from '../utils/notificationSound';
 
-
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5094/api';
 const API_ORIGIN = API_BASE.replace(/\/api\/?$/, '');
+const COURIER_PACKAGE_FEE = 2;
 
 interface CourierOrder {
   id: string;
@@ -192,8 +192,12 @@ export function CourierDashboardPage() {
     return true;
   });
 
-  const periodEarnings = filteredCompletedDeliveries.reduce(
-    (sum, o) => sum + (Number(o.deliveryFee) || 2),
+  // Paket başı sabit 2 TL kurye kazancı
+  const periodEarnings = filteredCompletedDeliveries.length * COURIER_PACKAGE_FEE;
+
+  // Dönem bazlı toplam sipariş cirosu (tahsilat tutarı)
+  const periodTurnover = filteredCompletedDeliveries.reduce(
+    (sum, o) => sum + (Number(o.totalAmount) || 0),
     0
   );
 
@@ -241,7 +245,7 @@ export function CourierDashboardPage() {
   };
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8">
+    <main className="mx-auto max-w-6xl px-4 py-8">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
           <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -283,7 +287,7 @@ export function CourierDashboardPage() {
         </div>
       )}
 
-      {/* Dönem Seçici (Kazanç ve Tamamlanan Teslimatlar için) */}
+      {/* Dönem Seçici (Kazanç, Ciro ve Tamamlanan Teslimatlar için) */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl bg-gray-100 p-1 border border-gray-200">
           {periodTabs.map((tab) => {
@@ -313,7 +317,7 @@ export function CourierDashboardPage() {
       </div>
 
       {/* İstatistik Kartları */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <div className="rounded-xl bg-white p-5 shadow-sm border border-gray-200">
           <p className="text-xs font-semibold tracking-wider text-gray-500 uppercase">
             {t('activeDeliveriesStat')}
@@ -345,6 +349,15 @@ export function CourierDashboardPage() {
             ₺{periodEarnings.toFixed(2)}
           </p>
         </div>
+
+        <div className="rounded-xl bg-gradient-to-br from-orange-50 to-white p-5 shadow-sm border border-orange-200">
+          <p className="text-xs font-semibold tracking-wider text-orange-700 uppercase">
+            {lang === 'tr' ? `Toplam Ciro (${getPeriodLabel()})` : `Total Turnover (${getPeriodLabel()})`}
+          </p>
+          <p className="mt-2 text-3xl font-bold text-orange-600">
+            ₺{periodTurnover.toFixed(2)}
+          </p>
+        </div>
       </div>
 
       {error && (
@@ -372,7 +385,7 @@ export function CourierDashboardPage() {
                 {activeDeliveries.map((order) => {
                   const receiptImg = resolveReceiptUrl(order.receiptImageUrl);
                   const collectAmount = Number(order.totalAmount) || 0;
-                  const feeAmount = Number(order.deliveryFee) || 20;
+                  const feeAmount = COURIER_PACKAGE_FEE;
                   const customerPhone = extractPhoneFromNote(order);
 
                   return (
@@ -470,7 +483,7 @@ export function CourierDashboardPage() {
                   const statusStr = normalizeStatus(order.status);
                   const receiptImg = resolveReceiptUrl(order.receiptImageUrl);
                   const collectAmount = Number(order.totalAmount) || 0;
-                  const feeAmount = Number(order.deliveryFee) || 20;
+                  const feeAmount = COURIER_PACKAGE_FEE;
 
                   return (
                     <div
@@ -575,7 +588,7 @@ export function CourierDashboardPage() {
                         </p>
                         <p className="text-xs text-gray-500">
                           {getRegion(order)} — {lang === 'tr' ? 'Kazanç' : 'Earned'}: ₺
-                          {(Number(order.deliveryFee) || 20).toFixed(2)}
+                          {COURIER_PACKAGE_FEE.toFixed(2)}
                           {dateVal && (
                             <span className="ml-2 text-gray-400">
                               ({new Date(dateVal).toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US')})
