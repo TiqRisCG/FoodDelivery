@@ -4,7 +4,8 @@ public record RegisterRequest(
     string FullName,
     string Email,
     string Password,
-    string Role // Customer, RestaurantOwner, Courier
+    string Role, // Customer, RestaurantOwner, Courier
+    string? ServiceRegion = null
 );
 
 public record LoginRequest(

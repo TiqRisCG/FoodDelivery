@@ -29,6 +29,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<Review> Reviews => Set<Review>();
 
+    public async Task<string?> GetUserServiceRegionAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        return await Users
+            .AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => u.ServiceRegion)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

@@ -57,4 +57,5 @@ public record OrderResponse(
     DateTime CreatedAtUtc,
     DateTime? DeliveredAtUtc,
     List<OrderItemResponse> Items,
-    string? ReceiptImageUrl = null);
+    string? ReceiptImageUrl = null,
+    string? ServiceRegion = null);

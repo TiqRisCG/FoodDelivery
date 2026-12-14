@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiClient } from '../api/client';
+import { SERVICE_REGIONS } from '../constants/regions';
 
 interface ManagedUser {
   id: string;
   fullName: string;
   email: string;
   role: string;
+  serviceRegion?: string | null;
   isActive: boolean;
   createdAtUtc: string;
 }
@@ -19,12 +21,12 @@ export function AdminDashboardPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [actionId, setActionId] = useState<string | null>(null);
 
-  // Yeni Hesap Ekleme Formu State'leri
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newFullName, setNewFullName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState<'RestaurantOwner' | 'Courier' | 'Customer'>('RestaurantOwner');
+  const [newRegion, setNewRegion] = useState<string>(SERVICE_REGIONS[0]);
   const [creating, setCreating] = useState(false);
 
   const [message, setMessage] = useState<string | null>(null);
@@ -53,12 +55,15 @@ export function AdminDashboardPage() {
     setError(null);
     setMessage(null);
 
+    const needsRegion = newRole === 'Courier' || newRole === 'RestaurantOwner';
+
     try {
       await apiClient.post('/admin/users', {
         fullName: newFullName,
         email: newEmail,
         password: newPassword,
         role: newRole,
+        serviceRegion: needsRegion ? newRegion : null,
       });
 
       setMessage(`${newFullName} (${translateRole(newRole)}) hesabı başarıyla oluşturuldu.`);
@@ -72,6 +77,23 @@ export function AdminDashboardPage() {
       setError(err instanceof Error ? err.message : 'Hesap oluşturulamadı.');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleRegionChange = async (user: ManagedUser, serviceRegion: string) => {
+    setActionId(user.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiClient.put(`/admin/users/${user.id}/region`, {
+        serviceRegion: serviceRegion || null,
+      });
+      setMessage(`${user.fullName} bölgesi "${serviceRegion || 'Tanımsız'}" olarak güncellendi.`);
+      await fetchUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Bölge güncellenemedi.');
+    } finally {
+      setActionId(null);
     }
   };
 
@@ -148,7 +170,8 @@ export function AdminDashboardPage() {
     const matchesSearch =
       !q ||
       u.fullName.toLowerCase().includes(q) ||
-      u.email.toLowerCase().includes(q);
+      u.email.toLowerCase().includes(q) ||
+      (u.serviceRegion ?? '').toLowerCase().includes(q);
     return matchesTab && matchesSearch;
   });
 
@@ -159,14 +182,15 @@ export function AdminDashboardPage() {
     { key: 'Customer', label: 'Müşteriler', count: customerCount },
   ];
 
+  const showNewRegionInput = newRole === 'Courier' || newRole === 'RestaurantOwner';
+
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
-      {/* Üst Başlık ve Butonlar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Sistem Yönetim Paneli</h1>
           <p className="text-sm text-gray-500">
-            Restoran sahipleri, kuryeler ve müşterileri yönetin
+            Restoran sahipleri, kuryeler, hizmet bölgeleri ve müşterileri yönetin
           </p>
         </div>
 
@@ -193,7 +217,6 @@ export function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Yeni Kullanıcı / Restoran / Kurye Ekleme Formu */}
       {showCreateForm && (
         <form
           onSubmit={handleCreateUser}
@@ -206,7 +229,7 @@ export function AdminDashboardPage() {
             Eklediğiniz hesap onay beklemeden hemen sisteme giriş yapabilir.
           </p>
 
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <div>
               <label className="block text-xs font-semibold text-gray-700">
                 Hesap Türü
@@ -223,6 +246,25 @@ export function AdminDashboardPage() {
                 <option value="Customer">Müşteri</option>
               </select>
             </div>
+
+            {showNewRegionInput && (
+              <div>
+                <label className="block text-xs font-semibold text-gray-700">
+                  Hizmet Bölgesi
+                </label>
+                <select
+                  value={newRegion}
+                  onChange={(e) => setNewRegion(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white focus:border-orange-500 focus:outline-none"
+                >
+                  {SERVICE_REGIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-semibold text-gray-700">
@@ -292,7 +334,6 @@ export function AdminDashboardPage() {
         </div>
       )}
 
-      {/* Sekmeler ve Arama Kutusu */}
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5 rounded-xl bg-gray-100 p-1 border border-gray-200">
           {tabs.map((tab) => {
@@ -327,12 +368,11 @@ export function AdminDashboardPage() {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="İsim veya e-posta ara..."
+          placeholder="İsim, e-posta veya bölge ara..."
           className="w-full sm:w-64 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm focus:border-orange-500 focus:outline-none"
         />
       </div>
 
-      {/* Kullanıcı Listesi */}
       {loading ? (
         <p className="mt-8 text-sm text-gray-500">Yükleniyor...</p>
       ) : filteredUsers.length === 0 ? (
@@ -341,65 +381,96 @@ export function AdminDashboardPage() {
         </div>
       ) : (
         <div className="mt-4 space-y-3">
-          {filteredUsers.map((u) => (
-            <div
-              key={u.id}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-5 shadow-sm border border-gray-200"
-            >
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-bold text-gray-900">{u.fullName}</h3>
-                  <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-orange-800">
-                    {translateRole(u.role)}
-                  </span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      u.isActive
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}
-                  >
-                    {u.isActive ? 'Aktif' : 'Onay Bekliyor / Pasif'}
-                  </span>
+          {filteredUsers.map((u) => {
+            const hasRegionRole = u.role === 'Courier' || u.role === 'RestaurantOwner';
+
+            return (
+              <div
+                key={u.id}
+                className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-5 shadow-sm border border-gray-200"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold text-gray-900">{u.fullName}</h3>
+                    <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-orange-800">
+                      {translateRole(u.role)}
+                    </span>
+                    {hasRegionRole && (
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          u.serviceRegion
+                            ? 'bg-blue-100 text-blue-800'
+                            : 'bg-red-100 text-red-700'
+                        }`}
+                      >
+                        📍 {u.serviceRegion || 'Bölge Atanmamış'}
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        u.isActive
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {u.isActive ? 'Aktif' : 'Onay Bekliyor / Pasif'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-gray-600">{u.email}</p>
+                  <p className="mt-0.5 text-xs text-gray-400">
+                    Kayıt: {new Date(u.createdAtUtc).toLocaleString('tr-TR')}
+                  </p>
                 </div>
-                <p className="mt-1 text-sm text-gray-600">{u.email}</p>
-                <p className="mt-0.5 text-xs text-gray-400">
-                  Kayıt: {new Date(u.createdAtUtc).toLocaleString('tr-TR')}
-                </p>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {!u.isActive ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {hasRegionRole && (
+                    <select
+                      disabled={actionId === u.id}
+                      value={u.serviceRegion ?? ''}
+                      onChange={(e) => handleRegionChange(u, e.target.value)}
+                      className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-2 text-xs font-semibold text-blue-900 focus:outline-none"
+                    >
+                      <option value="">Bölge Seçin...</option>
+                      {SERVICE_REGIONS.map((region) => (
+                        <option key={region} value={region}>
+                          {region}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {!u.isActive ? (
+                    <button
+                      type="button"
+                      disabled={actionId === u.id}
+                      onClick={() => handleApprove(u)}
+                      className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      ✓ Onayla / Aktif Et
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={actionId === u.id}
+                      onClick={() => handleToggleStatus(u)}
+                      className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      ⏸ Pasife Al
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     disabled={actionId === u.id}
-                    onClick={() => handleApprove(u)}
-                    className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                    onClick={() => handleDelete(u)}
+                    className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
                   >
-                    ✓ Onayla / Aktif Et
+                    🗑 Sil
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={actionId === u.id}
-                    onClick={() => handleToggleStatus(u)}
-                    className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
-                  >
-                    ⏸ Pasife Al
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={actionId === u.id}
-                  onClick={() => handleDelete(u)}
-                  className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
-                >
-                  🗑 Sil
-                </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </main>

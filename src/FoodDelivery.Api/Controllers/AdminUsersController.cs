@@ -12,8 +12,11 @@ public record CreateUserByAdminRequest(
     string FullName,
     string Email,
     string Password,
-    string Role
+    string Role,
+    string? ServiceRegion = null
 );
+
+public record UpdateUserRegionRequest(string? ServiceRegion);
 
 [ApiController]
 [Route("api/admin/users")]
@@ -33,7 +36,6 @@ public class AdminUsersController(UserManager<AppUser> userManager) : Controller
             var roles = await userManager.GetRolesAsync(user);
             var role = roles.FirstOrDefault() ?? "Customer";
 
-            // Admin hesaplarını yönetim listesinde gizle
             if (role == UserRoleNames.Admin) continue;
 
             result.Add(new
@@ -42,6 +44,7 @@ public class AdminUsersController(UserManager<AppUser> userManager) : Controller
                 user.FullName,
                 user.Email,
                 Role = role,
+                user.ServiceRegion,
                 user.IsActive,
                 user.CreatedAtUtc
             });
@@ -66,6 +69,12 @@ public class AdminUsersController(UserManager<AppUser> userManager) : Controller
             return BadRequest(new { error = "Geçersiz rol seçimi." });
         }
 
+        if ((request.Role == UserRoleNames.Courier || request.Role == UserRoleNames.RestaurantOwner) &&
+            string.IsNullOrWhiteSpace(request.ServiceRegion))
+        {
+            return BadRequest(new { error = "Kurye ve Restoran hesapları için hizmet bölgesi seçilmelidir." });
+        }
+
         var existing = await userManager.FindByEmailAsync(request.Email.Trim());
         if (existing is not null)
         {
@@ -77,8 +86,9 @@ public class AdminUsersController(UserManager<AppUser> userManager) : Controller
             UserName = request.Email.Trim(),
             Email = request.Email.Trim(),
             FullName = request.FullName.Trim(),
+            ServiceRegion = string.IsNullOrWhiteSpace(request.ServiceRegion) ? null : request.ServiceRegion.Trim(),
             EmailConfirmed = true,
-            IsActive = true // Admin eklediği için doğrudan onaylı açılır
+            IsActive = true
         };
 
         var createResult = await userManager.CreateAsync(user, request.Password);
@@ -91,6 +101,19 @@ public class AdminUsersController(UserManager<AppUser> userManager) : Controller
         await userManager.AddToRoleAsync(user, request.Role);
 
         return Ok(new { message = $"{user.FullName} hesabı oluşturuldu ve aktif edildi." });
+    }
+
+    [HttpPut("{id:guid}/region")]
+    public async Task<IActionResult> UpdateUserRegion(Guid id, [FromBody] UpdateUserRegionRequest request)
+    {
+        var user = await userManager.FindByIdAsync(id.ToString());
+        if (user is null)
+            return NotFound(new { error = "Kullanıcı bulunamadı." });
+
+        user.ServiceRegion = string.IsNullOrWhiteSpace(request.ServiceRegion) ? null : request.ServiceRegion.Trim();
+        await userManager.UpdateAsync(user);
+
+        return Ok(new { message = $"{user.FullName} hizmet bölgesi güncellendi: {user.ServiceRegion ?? "Tanımsız"}" });
     }
 
     [HttpPut("{id:guid}/approve")]

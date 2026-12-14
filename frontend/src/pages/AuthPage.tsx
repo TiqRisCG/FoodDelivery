@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { SERVICE_REGIONS } from '../constants/regions';
 
 function getRoleFromStoredToken(): string | null {
   const token = localStorage.getItem('accessToken');
@@ -25,12 +26,15 @@ export function AuthPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState('Customer');
+  const [serviceRegion, setServiceRegion] = useState<string>(SERVICE_REGIONS[0]);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const { login, register } = useAuth();
   const navigate = useNavigate();
+
+  const needsRegion = role === 'Courier' || role === 'RestaurantOwner';
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -53,8 +57,14 @@ export function AuthPage() {
           navigate('/');
         }
       } else {
-        await register({ fullName, email, password, role });
-        // Kayıt sonrası otomatik giriş yapılmaz; yönetici onayı beklenir
+        await register({
+          fullName,
+          email,
+          password,
+          role,
+          ...(needsRegion ? { serviceRegion } : {}),
+        } as any);
+
         localStorage.removeItem('accessToken');
         localStorage.removeItem('refreshToken');
         setIsLogin(true);
@@ -108,6 +118,7 @@ export function AuthPage() {
                   placeholder="Görkem Kılıç"
                 />
               </div>
+
               <div>
                 <label className="block text-sm font-medium text-gray-700">
                   Hesap Türü
@@ -122,6 +133,28 @@ export function AuthPage() {
                   <option value="Courier">Kurye</option>
                 </select>
               </div>
+
+              {needsRegion && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700">
+                    Hizmet Bölgesi
+                  </label>
+                  <select
+                    value={serviceRegion}
+                    onChange={(e) => setServiceRegion(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none bg-white"
+                  >
+                    {SERVICE_REGIONS.map((region) => (
+                      <option key={region} value={region}>
+                        {region}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Yalnızca seçtiğiniz bölgedeki siparişlerle eşleşirsiniz.
+                  </p>
+                </div>
+              )}
             </>
           )}
 

@@ -62,9 +62,12 @@ public class PlaceOrderCommandHandler(
             address.City,
             address.District,
             address.FullAddress,
-            restaurant.DeliveryFee,
+            0m,
             request.CustomerNote,
             cart.Items.Select(i => (i.MenuItemId, i.MenuItemName, i.UnitPrice, i.Quantity)));
+
+        var ownerRegion = await dbContext.GetUserServiceRegionAsync(restaurant.OwnerId, cancellationToken);
+        order.SetServiceRegion(ownerRegion);
 
         dbContext.Orders.Add(order);
         foreach (var orderItem in order.Items)
@@ -98,6 +101,8 @@ public class PlaceOrderCommandHandler(
                 i.MenuItemName,
                 i.UnitPrice,
                 i.Quantity,
-                i.TotalPrice)).ToList());
+                i.TotalPrice)).ToList(),
+            order.ReceiptImageUrl,
+            order.ServiceRegion);
     }
 }

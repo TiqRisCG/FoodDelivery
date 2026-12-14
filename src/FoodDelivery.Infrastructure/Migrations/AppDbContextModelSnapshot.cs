@@ -238,6 +238,9 @@ namespace FoodDelivery.Infrastructure.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)");
 
+                    b.Property<string>("ServiceRegion")
+                        .HasColumnType("text");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -644,6 +647,9 @@ namespace FoodDelivery.Infrastructure.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<string>("SecurityStamp")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ServiceRegion")
                         .HasColumnType("text");
 
                     b.Property<bool>("TwoFactorEnabled")

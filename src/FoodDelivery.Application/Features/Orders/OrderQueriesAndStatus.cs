@@ -32,7 +32,8 @@ internal static class OrderMapper
             i.UnitPrice,
             i.Quantity,
             i.TotalPrice)).ToList(),
-        o.ReceiptImageUrl);
+        o.ReceiptImageUrl,
+        o.ServiceRegion);
 }
 
 public record GetMyOrdersQuery : IRequest<List<OrderResponse>>;
@@ -55,9 +56,22 @@ public class GetMyOrdersQueryHandler(
 
         if (role == UserRoleNames.Courier)
         {
-            query = query.Where(o =>
-                o.CourierId == userId ||
-                (o.CourierId == null && (o.Status == OrderStatus.Confirmed || o.Status == OrderStatus.Preparing)));
+            var courierRegion = await dbContext.GetUserServiceRegionAsync(userId, cancellationToken);
+
+            if (string.IsNullOrWhiteSpace(courierRegion))
+            {
+                // Bölgesi tanımlanmamış kurye sadece kendi üzerine aldığı geçmiş/aktif siparişleri görür, havuzu göremez
+                query = query.Where(o => o.CourierId == userId);
+            }
+            else
+            {
+                var normalizedRegion = courierRegion.Trim();
+                query = query.Where(o =>
+                    o.CourierId == userId ||
+                    (o.CourierId == null &&
+                     (o.Status == OrderStatus.Confirmed || o.Status == OrderStatus.Preparing) &&
+                     o.ServiceRegion == normalizedRegion));
+            }
         }
         else if (role == UserRoleNames.RestaurantOwner)
         {
@@ -133,6 +147,14 @@ public class AssignCourierCommandHandler(
             .Include(o => o.Items)
             .FirstOrDefaultAsync(o => o.Id == request.OrderId, cancellationToken)
             ?? throw new KeyNotFoundException("Sipariş bulunamadı.");
+
+        var courierRegion = await dbContext.GetUserServiceRegionAsync(courierId, cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(courierRegion) ||
+            !string.Equals(courierRegion.Trim(), order.ServiceRegion?.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UnauthorizedAccessException("Bu sipariş sizin hizmet bölgenize ait değil.");
+        }
 
         order.AssignCourier(courierId);
         await dbContext.SaveChangesAsync(cancellationToken);

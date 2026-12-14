@@ -12,6 +12,7 @@ public class Order : BaseEntity
     public Guid RestaurantId { get; private set; }
     public Guid? CourierId { get; private set; }
     public string RestaurantName { get; private set; } = string.Empty;
+    public string? ServiceRegion { get; private set; }
 
     public string DeliveryTitle { get; private set; } = string.Empty;
     public string DeliveryCity { get; private set; } = string.Empty;
@@ -111,6 +112,11 @@ public class Order : BaseEntity
         };
 
         return order;
+    }
+
+    public void SetServiceRegion(string? serviceRegion)
+    {
+        ServiceRegion = string.IsNullOrWhiteSpace(serviceRegion) ? null : serviceRegion.Trim();
     }
 
     public void UpdateStatus(OrderStatus newStatus)

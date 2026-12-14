@@ -51,10 +51,13 @@ public class CreatePhoneOrderCommandHandler(
             deliveryDistrict: string.IsNullOrWhiteSpace(request.District) ? restaurant.District : request.District,
             deliveryFullAddress: request.FullAddress ?? string.Empty,
             subTotal: request.SubTotal,
-            deliveryFee: restaurant.DeliveryFee,
+            deliveryFee: 0m,
             customerNote: request.Note,
             receiptImageUrl: request.ReceiptImageUrl
         );
+
+        var ownerRegion = await dbContext.GetUserServiceRegionAsync(restaurant.OwnerId, cancellationToken);
+        order.SetServiceRegion(ownerRegion);
 
         dbContext.Orders.Add(order);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -76,6 +79,7 @@ public class CreatePhoneOrderCommandHandler(
             order.CreatedAtUtc,
             order.DeliveredAtUtc,
             [],
-            order.ReceiptImageUrl);
+            order.ReceiptImageUrl,
+            order.ServiceRegion);
     }
 }

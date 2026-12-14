@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient } from '../api/client';
 import { useLanguage } from '../context/LanguageContext';
 import { playNotificationChime } from '../utils/notificationSound';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5094/api';
 const API_ORIGIN = API_BASE.replace(/\/api\/?$/, '');
-const COURIER_PACKAGE_FEE = 2;
 
 interface CourierOrder {
   id: string;
   orderNumber?: string;
+  restaurantId?: string;
   restaurantName?: string;
   restaurantPhone?: string;
   customerPhone?: string;
+  serviceRegion?: string | null;
   status: string | number;
   subTotal?: number;
   deliveryFee?: number;
@@ -41,13 +42,10 @@ export function CourierDashboardPage() {
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Kazanç & Teslimat Dönem Filtresi
   const [periodFilter, setPeriodFilter] = useState<CourierPeriodFilter>('daily');
-
-  // Adisyon Fotoğrafı Modal Önizleme
+  const [selectedRestaurant, setSelectedRestaurant] = useState<string>('ALL');
   const [previewReceiptUrl, setPreviewReceiptUrl] = useState<string | null>(null);
 
-  // Sesli bildirim kontrolleri
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [newAlertBanner, setNewAlertBanner] = useState<string | null>(null);
   const knownPoolIdsRef = useRef<Set<string> | null>(null);
@@ -67,6 +65,10 @@ export function CourierDashboardPage() {
     return status;
   };
 
+  const getRestaurantKey = (order: CourierOrder): string => {
+    return order.restaurantId || order.restaurantName || 'UNKNOWN';
+  };
+
   const fetchOrders = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
@@ -76,12 +78,14 @@ export function CourierDashboardPage() {
         setOrders(list);
         setError(null);
 
-        // Havuzdaki paket ID'lerini takip et ve yeni paket geldiyse ses çal
-        const currentPoolIds = new Set(
-          list
-            .filter((o) => ['Confirmed', 'Preparing'].includes(normalizeStatus(o.status)))
-            .map((o) => o.id)
-        );
+        const matchingPoolOrders = list.filter((o) => {
+          const isPool = ['Confirmed', 'Preparing'].includes(normalizeStatus(o.status));
+          if (!isPool) return false;
+          if (selectedRestaurant === 'ALL') return true;
+          return getRestaurantKey(o) === selectedRestaurant;
+        });
+
+        const currentPoolIds = new Set(matchingPoolOrders.map((o) => o.id));
 
         if (knownPoolIdsRef.current !== null) {
           let hasNewPackage = false;
@@ -97,8 +101,8 @@ export function CourierDashboardPage() {
             }
             setNewAlertBanner(
               lang === 'tr'
-                ? '🔔 Havuza yeni teslimat paketi düştü!'
-                : '🔔 New delivery package arrived in the pool!'
+                ? '🔔 Seçili dükkan/bölge havuzuna yeni teslimat paketi düştü!'
+                : '🔔 New delivery package arrived in your selected zone/shop!'
             );
             setTimeout(() => setNewAlertBanner(null), 6000);
           }
@@ -113,7 +117,7 @@ export function CourierDashboardPage() {
         if (!silent) setLoading(false);
       }
     },
-    [t, soundEnabled, lang]
+    [t, soundEnabled, lang, selectedRestaurant]
   );
 
   useEffect(() => {
@@ -139,8 +143,12 @@ export function CourierDashboardPage() {
       await apiClient.post(`/Orders/${orderId}/assign-courier`);
       await fetchOrders(true);
     } catch (err: any) {
-      if (err?.response?.status === 403) {
-        setError(t('unauthorizedError'));
+      if (err?.response?.status === 403 || err?.response?.status === 401) {
+        setError(
+          lang === 'tr'
+            ? 'Bu sipariş sizin hizmet bölgenize ait değil.'
+            : t('unauthorizedError')
+        );
       } else {
         setError(err?.response?.data?.message || err?.response?.data?.detail || t('serverError'));
       }
@@ -166,13 +174,51 @@ export function CourierDashboardPage() {
     }
   };
 
-  const activeDeliveries = orders.filter((o) => normalizeStatus(o.status) === 'OnTheWay');
-  const poolPackages = orders.filter((o) =>
+  // Bölgedeki tüm siparişlerden benzersiz dükkan listesi çıkar
+  const availableRestaurants = useMemo(() => {
+    const map = new Map<string, { key: string; name: string; poolCount: number }>();
+
+    for (const o of orders) {
+      const key = getRestaurantKey(o);
+      if (key === 'UNKNOWN') continue;
+      const name = o.restaurantName || 'Restoran';
+      const isPool = ['Confirmed', 'Preparing'].includes(normalizeStatus(o.status));
+
+      const existing = map.get(key);
+      if (existing) {
+        if (isPool) existing.poolCount += 1;
+      } else {
+        map.set(key, {
+          key,
+          name,
+          poolCount: isPool ? 1 : 0,
+        });
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  }, [orders]);
+
+  // Seçili dükkan varsa siparişleri ona göre filtrele, yoksa ('ALL') tüm dükkanları göster
+  const matchesRestaurantFilter = (order: CourierOrder) => {
+    if (selectedRestaurant === 'ALL') return true;
+    return getRestaurantKey(order) === selectedRestaurant;
+  };
+
+  const activeDeliveries = orders.filter(
+    (o) => normalizeStatus(o.status) === 'OnTheWay' && matchesRestaurantFilter(o)
+  );
+  const allPoolPackages = orders.filter((o) =>
     ['Confirmed', 'Preparing'].includes(normalizeStatus(o.status))
   );
-  const allCompletedDeliveries = orders.filter((o) => normalizeStatus(o.status) === 'Delivered');
+  const poolPackages = allPoolPackages.filter(matchesRestaurantFilter);
 
-  // Dönem bazlı tamamlanan teslimat filtresi
+  const allCompletedDeliveries = orders.filter(
+    (o) => normalizeStatus(o.status) === 'Delivered' && matchesRestaurantFilter(o)
+  );
+
+  const activeRegionBadge = orders.find((o) => o.serviceRegion)?.serviceRegion || null;
+
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const sevenDaysAgo = new Date(startOfToday);
@@ -192,10 +238,6 @@ export function CourierDashboardPage() {
     return true;
   });
 
-  // Paket başı sabit 2 TL kurye kazancı
-  const periodEarnings = filteredCompletedDeliveries.length * COURIER_PACKAGE_FEE;
-
-  // Dönem bazlı toplam sipariş cirosu (tahsilat tutarı)
   const periodTurnover = filteredCompletedDeliveries.reduce(
     (sum, o) => sum + (Number(o.totalAmount) || 0),
     0
@@ -244,12 +286,30 @@ export function CourierDashboardPage() {
     return match ? match[0].replace(/[\s-]/g, '') : null;
   };
 
+  const selectedRestaurantName =
+    selectedRestaurant === 'ALL'
+      ? null
+      : availableRestaurants.find((r) => r.key === selectedRestaurant)?.name || null;
+
   return (
     <main className="mx-auto max-w-6xl px-4 py-8">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
-          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span>{t('liveSyncActive')}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>{t('liveSyncActive')}</span>
+          </div>
+
+          {activeRegionBadge && (
+            <div className="flex items-center gap-1.5 text-xs font-bold text-blue-800 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-full">
+              <span>📍</span>
+              <span>
+                {lang === 'tr'
+                  ? `Hizmet Bölgesi: ${activeRegionBadge}`
+                  : `Service Zone: ${activeRegionBadge}`}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -281,13 +341,73 @@ export function CourierDashboardPage() {
         </div>
       </div>
 
+      {/* Dükkan / Restoran Seçim Filtresi */}
+      <div className="mb-5 rounded-xl bg-white p-4 shadow-sm border border-gray-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <span className="text-xs font-bold uppercase tracking-wider text-gray-700">
+            🏪 {lang === 'tr' ? 'Dükkan Filtresi (İsteğe Bağlı)' : 'Shop Filter (Optional)'}
+          </span>
+          <span className="text-xs text-gray-500">
+            {selectedRestaurantName
+              ? lang === 'tr'
+                ? `Sadece "${selectedRestaurantName}" paketleri gösteriliyor`
+                : `Showing only "${selectedRestaurantName}" packages`
+              : lang === 'tr'
+              ? 'Tüm dükkanların paketleri gösteriliyor'
+              : 'Showing packages from all shops'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedRestaurant('ALL')}
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold border transition ${
+              selectedRestaurant === 'ALL'
+                ? 'bg-orange-600 text-white border-orange-600 shadow-sm'
+                : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+            }`}
+          >
+            {lang === 'tr' ? 'Tüm Dükkanlar' : 'All Shops'} ({allPoolPackages.length})
+          </button>
+
+          {availableRestaurants.map((shop) => {
+            const isSelected = selectedRestaurant === shop.key;
+            return (
+              <button
+                key={shop.key}
+                type="button"
+                onClick={() => setSelectedRestaurant(isSelected ? 'ALL' : shop.key)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold border transition ${
+                  isSelected
+                    ? 'bg-orange-600 text-white border-orange-600 shadow-sm'
+                    : 'bg-white text-gray-700 border-gray-300 hover:border-orange-400 hover:text-orange-600'
+                }`}
+              >
+                <span>{shop.name}</span>
+                {shop.poolCount > 0 && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                      isSelected
+                        ? 'bg-white text-orange-600'
+                        : 'bg-blue-100 text-blue-800'
+                    }`}
+                  >
+                    {shop.poolCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {newAlertBanner && (
         <div className="mb-5 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-md animate-bounce">
           {newAlertBanner}
         </div>
       )}
 
-      {/* Dönem Seçici (Kazanç, Ciro ve Tamamlanan Teslimatlar için) */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl bg-gray-100 p-1 border border-gray-200">
           {periodTabs.map((tab) => {
@@ -316,8 +436,7 @@ export function CourierDashboardPage() {
         </span>
       </div>
 
-      {/* İstatistik Kartları */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl bg-white p-5 shadow-sm border border-gray-200">
           <p className="text-xs font-semibold tracking-wider text-gray-500 uppercase">
             {t('activeDeliveriesStat')}
@@ -341,15 +460,6 @@ export function CourierDashboardPage() {
           </p>
         </div>
 
-        <div className="rounded-xl bg-gradient-to-br from-emerald-50 to-white p-5 shadow-sm border border-emerald-200">
-          <p className="text-xs font-semibold tracking-wider text-emerald-700 uppercase">
-            {t('totalEarningsStat')} ({getPeriodLabel()})
-          </p>
-          <p className="mt-2 text-3xl font-bold text-emerald-700">
-            ₺{periodEarnings.toFixed(2)}
-          </p>
-        </div>
-
         <div className="rounded-xl bg-gradient-to-br from-orange-50 to-white p-5 shadow-sm border border-orange-200">
           <p className="text-xs font-semibold tracking-wider text-orange-700 uppercase">
             {lang === 'tr' ? `Toplam Ciro (${getPeriodLabel()})` : `Total Turnover (${getPeriodLabel()})`}
@@ -370,7 +480,6 @@ export function CourierDashboardPage() {
         <p className="mt-8 text-gray-500">{t('loading')}</p>
       ) : (
         <>
-          {/* Aktif Teslimatlarım */}
           <section className="mt-8">
             <h2 className="text-lg font-bold text-gray-900">
               {t('myActiveDeliveries')} ({activeDeliveries.length})
@@ -385,7 +494,6 @@ export function CourierDashboardPage() {
                 {activeDeliveries.map((order) => {
                   const receiptImg = resolveReceiptUrl(order.receiptImageUrl);
                   const collectAmount = Number(order.totalAmount) || 0;
-                  const feeAmount = COURIER_PACKAGE_FEE;
                   const customerPhone = extractPhoneFromNote(order);
 
                   return (
@@ -395,8 +503,13 @@ export function CourierDashboardPage() {
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <h3 className="font-bold text-gray-900">{order.restaurantName || 'Restoran'}</h3>
+                            {order.serviceRegion && (
+                              <span className="rounded bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                                📍 {order.serviceRegion}
+                              </span>
+                            )}
                             {order.orderNumber?.startsWith('TEL-') && (
                               <span className="rounded bg-purple-100 px-2 py-0.5 text-[11px] font-semibold text-purple-700">
                                 📞 {lang === 'tr' ? 'Telefon Siparişi' : 'Phone Order'}
@@ -442,14 +555,9 @@ export function CourierDashboardPage() {
                       </div>
 
                       <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-1 text-xs font-bold text-amber-900">
-                            💰 {lang === 'tr' ? 'Kapıda Tahsilat' : 'Collect at Door'}: ₺{collectAmount.toFixed(2)}
-                          </span>
-                          <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-800">
-                            🛵 {t('deliveryFee')}: ₺{feeAmount.toFixed(2)}
-                          </span>
-                        </div>
+                        <span className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-1 text-xs font-bold text-amber-900">
+                          💰 {lang === 'tr' ? 'Kapıda Tahsilat' : 'Collect at Door'}: ₺{collectAmount.toFixed(2)}
+                        </span>
 
                         <button
                           type="button"
@@ -467,15 +575,35 @@ export function CourierDashboardPage() {
             )}
           </section>
 
-          {/* Teslimata Hazır Paket Havuzu */}
           <section className="mt-8">
-            <h2 className="text-lg font-bold text-gray-900">
-              {t('readyPackagePool')} ({poolPackages.length})
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-gray-900">
+                {t('readyPackagePool')} ({poolPackages.length})
+                {selectedRestaurantName && (
+                  <span className="ml-2 text-sm font-semibold text-orange-600">
+                    — {selectedRestaurantName}
+                  </span>
+                )}
+              </h2>
+
+              {selectedRestaurant !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedRestaurant('ALL')}
+                  className="text-xs font-semibold text-orange-600 hover:underline"
+                >
+                  {lang === 'tr' ? '✕ Filtreyi Temizle (Tüm Dükkanlar)' : '✕ Clear Filter'}
+                </button>
+              )}
+            </div>
 
             {poolPackages.length === 0 ? (
               <div className="mt-3 rounded-xl bg-white p-6 text-sm text-gray-500 border border-gray-200">
-                {t('noPoolPackages')}
+                {selectedRestaurantName
+                  ? lang === 'tr'
+                    ? `"${selectedRestaurantName}" için şu anda havuzda bekleyen paket bulunmuyor.`
+                    : `No ready packages in pool for "${selectedRestaurantName}".`
+                  : t('noPoolPackages')}
               </div>
             ) : (
               <div className="mt-3 space-y-4">
@@ -483,7 +611,6 @@ export function CourierDashboardPage() {
                   const statusStr = normalizeStatus(order.status);
                   const receiptImg = resolveReceiptUrl(order.receiptImageUrl);
                   const collectAmount = Number(order.totalAmount) || 0;
-                  const feeAmount = COURIER_PACKAGE_FEE;
 
                   return (
                     <div
@@ -492,8 +619,13 @@ export function CourierDashboardPage() {
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <h3 className="font-bold text-gray-900">{order.restaurantName || 'Restoran'}</h3>
+                            {order.serviceRegion && (
+                              <span className="rounded bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                                📍 {order.serviceRegion}
+                              </span>
+                            )}
                             {order.orderNumber?.startsWith('TEL-') && (
                               <span className="rounded bg-purple-100 px-2 py-0.5 text-[11px] font-semibold text-purple-700">
                                 📞 {lang === 'tr' ? 'Telefon Siparişi' : 'Phone Order'}
@@ -533,14 +665,9 @@ export function CourierDashboardPage() {
                       </div>
 
                       <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-1 text-xs font-bold text-amber-900">
-                            💰 {lang === 'tr' ? 'Kapıda Tahsilat' : 'Collect at Door'}: ₺{collectAmount.toFixed(2)}
-                          </span>
-                          <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-800">
-                            🛵 {t('deliveryFee')}: ₺{feeAmount.toFixed(2)}
-                          </span>
-                        </div>
+                        <span className="rounded-lg bg-amber-50 border border-amber-300 px-3 py-1 text-xs font-bold text-amber-900">
+                          💰 {lang === 'tr' ? 'Kapıda Tahsilat' : 'Collect at Door'}: ₺{collectAmount.toFixed(2)}
+                        </span>
 
                         <button
                           type="button"
@@ -558,7 +685,6 @@ export function CourierDashboardPage() {
             )}
           </section>
 
-          {/* Tamamlanan Teslimatlar (Dönem Filtreli) */}
           <section className="mt-8">
             <h2 className="text-lg font-bold text-gray-900">
               {t('completedDeliveriesTitle')} — {getPeriodLabel()} ({filteredCompletedDeliveries.length})
@@ -574,6 +700,7 @@ export function CourierDashboardPage() {
               <div className="mt-3 space-y-3">
                 {filteredCompletedDeliveries.map((order) => {
                   const dateVal = order.deliveredAtUtc || order.createdAtUtc;
+                  const amountVal = Number(order.totalAmount) || 0;
                   return (
                     <div
                       key={order.id}
@@ -587,8 +714,8 @@ export function CourierDashboardPage() {
                           </span>
                         </p>
                         <p className="text-xs text-gray-500">
-                          {getRegion(order)} — {lang === 'tr' ? 'Kazanç' : 'Earned'}: ₺
-                          {COURIER_PACKAGE_FEE.toFixed(2)}
+                          {getRegion(order)} — {lang === 'tr' ? 'Tutar' : 'Amount'}: ₺
+                          {amountVal.toFixed(2)}
                           {dateVal && (
                             <span className="ml-2 text-gray-400">
                               ({new Date(dateVal).toLocaleString(lang === 'tr' ? 'tr-TR' : 'en-US')})
@@ -608,7 +735,6 @@ export function CourierDashboardPage() {
         </>
       )}
 
-      {/* Adisyon Fotoğrafı Önizleme Modalı */}
       {previewReceiptUrl && (
         <div
           onClick={() => setPreviewReceiptUrl(null)}
