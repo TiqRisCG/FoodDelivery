@@ -1,4 +1,4 @@
-using FoodDelivery.Domain.Enums;
+﻿using FoodDelivery.Domain.Enums;
 using FoodDelivery.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -19,6 +19,8 @@ public record CreateCourierByOwnerRequest(
 [Authorize(Roles = UserRoleNames.RestaurantOwner)]
 public class OwnerCouriersController(UserManager<AppUser> userManager) : ControllerBase
 {
+    private static string BuildOwnerTag(Guid ownerId) => $"OWNER:{ownerId}";
+
     private async Task<AppUser?> GetCurrentOwnerAsync()
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -27,22 +29,21 @@ public class OwnerCouriersController(UserManager<AppUser> userManager) : Control
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetMyRegionCouriers()
+    public async Task<IActionResult> GetMyShopCouriers()
     {
         var owner = await GetCurrentOwnerAsync();
         if (owner is null)
             return Unauthorized(new { error = "Oturum bulunamadı." });
 
-        if (string.IsNullOrWhiteSpace(owner.ServiceRegion))
-            return Ok(Array.Empty<object>());
+        var ownerTag = BuildOwnerTag(owner.Id);
 
-        var regionUsers = await userManager.Users
-            .Where(u => u.ServiceRegion == owner.ServiceRegion)
+        var shopUsers = await userManager.Users
+            .Where(u => u.ServiceRegion == ownerTag)
             .OrderByDescending(u => u.CreatedAtUtc)
             .ToListAsync();
 
         var result = new List<object>();
-        foreach (var user in regionUsers)
+        foreach (var user in shopUsers)
         {
             var roles = await userManager.GetRolesAsync(user);
             if (!roles.Contains(UserRoleNames.Courier)) continue;
@@ -52,7 +53,7 @@ public class OwnerCouriersController(UserManager<AppUser> userManager) : Control
                 user.Id,
                 user.FullName,
                 user.Email,
-                user.ServiceRegion,
+                ServiceRegion = "Dükkana Özel Kurye",
                 user.IsActive,
                 user.CreatedAtUtc
             });
@@ -68,14 +69,6 @@ public class OwnerCouriersController(UserManager<AppUser> userManager) : Control
         if (owner is null)
             return Unauthorized(new { error = "Oturum bulunamadı." });
 
-        if (string.IsNullOrWhiteSpace(owner.ServiceRegion))
-        {
-            return BadRequest(new
-            {
-                error = "Hesabınıza henüz hizmet bölgesi tanımlanmamış. Kurye ekleyebilmek için önce sistem yöneticisinden bölgenizi tanımlamasını isteyin."
-            });
-        }
-
         if (string.IsNullOrWhiteSpace(request.FullName) ||
             string.IsNullOrWhiteSpace(request.Email) ||
             string.IsNullOrWhiteSpace(request.Password))
@@ -86,7 +79,7 @@ public class OwnerCouriersController(UserManager<AppUser> userManager) : Control
         var existing = await userManager.FindByEmailAsync(request.Email.Trim());
         if (existing is not null)
         {
-            return BadRequest(new { error = "Bu e-posta adresi zaten sistemde kayıtlı." });
+            return BadRequest(new { error = "Bu e-posta adresi zaten sistemde kayıtlı. Kurye için farklı bir e-posta girin." });
         }
 
         var courier = new AppUser
@@ -94,7 +87,7 @@ public class OwnerCouriersController(UserManager<AppUser> userManager) : Control
             UserName = request.Email.Trim(),
             Email = request.Email.Trim(),
             FullName = request.FullName.Trim(),
-            ServiceRegion = owner.ServiceRegion,
+            ServiceRegion = BuildOwnerTag(owner.Id),
             EmailConfirmed = true,
             IsActive = true
         };
@@ -110,7 +103,7 @@ public class OwnerCouriersController(UserManager<AppUser> userManager) : Control
 
         return Ok(new
         {
-            message = $"{courier.FullName} kurye hesabı ({owner.ServiceRegion}) oluşturuldu ve aktif edildi."
+            message = $"{courier.FullName} dükkana özel kurye olarak oluşturuldu ve aktif edildi."
         });
     }
 
@@ -118,12 +111,13 @@ public class OwnerCouriersController(UserManager<AppUser> userManager) : Control
     public async Task<IActionResult> ToggleCourierStatus(Guid id)
     {
         var owner = await GetCurrentOwnerAsync();
-        if (owner is null || string.IsNullOrWhiteSpace(owner.ServiceRegion))
+        if (owner is null)
             return Unauthorized(new { error = "Yetkisiz işlem." });
 
+        var ownerTag = BuildOwnerTag(owner.Id);
         var courier = await userManager.FindByIdAsync(id.ToString());
-        if (courier is null || courier.ServiceRegion != owner.ServiceRegion)
-            return NotFound(new { error = "Kurye bulunamadı veya bölgenize ait değil." });
+        if (courier is null || courier.ServiceRegion != ownerTag)
+            return NotFound(new { error = "Kurye bulunamadı veya dükkanınıza ait değil." });
 
         var roles = await userManager.GetRolesAsync(courier);
         if (!roles.Contains(UserRoleNames.Courier))
@@ -140,12 +134,13 @@ public class OwnerCouriersController(UserManager<AppUser> userManager) : Control
     public async Task<IActionResult> DeleteCourier(Guid id)
     {
         var owner = await GetCurrentOwnerAsync();
-        if (owner is null || string.IsNullOrWhiteSpace(owner.ServiceRegion))
+        if (owner is null)
             return Unauthorized(new { error = "Yetkisiz işlem." });
 
+        var ownerTag = BuildOwnerTag(owner.Id);
         var courier = await userManager.FindByIdAsync(id.ToString());
-        if (courier is null || courier.ServiceRegion != owner.ServiceRegion)
-            return NotFound(new { error = "Kurye bulunamadı veya bölgenize ait değil." });
+        if (courier is null || courier.ServiceRegion != ownerTag)
+            return NotFound(new { error = "Kurye bulunamadı veya dükkanınıza ait değil." });
 
         var roles = await userManager.GetRolesAsync(courier);
         if (!roles.Contains(UserRoleNames.Courier))

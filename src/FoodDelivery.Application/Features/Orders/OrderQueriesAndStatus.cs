@@ -1,4 +1,4 @@
-using FoodDelivery.Application.Common.Interfaces;
+﻿using FoodDelivery.Application.Common.Interfaces;
 using FoodDelivery.Contracts.Orders;
 using FoodDelivery.Domain.Entities.Orders;
 using FoodDelivery.Domain.Enums;
@@ -56,21 +56,35 @@ public class GetMyOrdersQueryHandler(
 
         if (role == UserRoleNames.Courier)
         {
-            var courierRegion = await dbContext.GetUserServiceRegionAsync(userId, cancellationToken);
+            var courierTag = (await dbContext.GetUserServiceRegionAsync(userId, cancellationToken))?.Trim();
 
-            if (string.IsNullOrWhiteSpace(courierRegion))
+            if (!string.IsNullOrWhiteSpace(courierTag) &&
+                courierTag.StartsWith("OWNER:", StringComparison.OrdinalIgnoreCase) &&
+                Guid.TryParse(courierTag.Substring("OWNER:".Length), out var ownerId))
             {
-                // Bölgesi tanımlanmamış kurye sadece kendi üzerine aldığı geçmiş/aktif siparişleri görür, havuzu göremez
+                var shopRestaurantIds = await dbContext.Restaurants
+                    .AsNoTracking()
+                    .Where(r => r.OwnerId == ownerId)
+                    .Select(r => r.Id)
+                    .ToListAsync(cancellationToken);
+
+                query = query.Where(o =>
+                    o.CourierId == userId ||
+                    (o.CourierId == null &&
+                     shopRestaurantIds.Contains(o.RestaurantId) &&
+                     (o.Status == OrderStatus.Confirmed || o.Status == OrderStatus.Preparing)));
+            }
+            else if (string.IsNullOrWhiteSpace(courierTag))
+            {
                 query = query.Where(o => o.CourierId == userId);
             }
             else
             {
-                var normalizedRegion = courierRegion.Trim();
                 query = query.Where(o =>
                     o.CourierId == userId ||
                     (o.CourierId == null &&
                      (o.Status == OrderStatus.Confirmed || o.Status == OrderStatus.Preparing) &&
-                     o.ServiceRegion == normalizedRegion));
+                     o.ServiceRegion == courierTag));
             }
         }
         else if (role == UserRoleNames.RestaurantOwner)
@@ -148,10 +162,21 @@ public class AssignCourierCommandHandler(
             .FirstOrDefaultAsync(o => o.Id == request.OrderId, cancellationToken)
             ?? throw new KeyNotFoundException("Sipariş bulunamadı.");
 
-        var courierRegion = await dbContext.GetUserServiceRegionAsync(courierId, cancellationToken);
+        var courierTag = (await dbContext.GetUserServiceRegionAsync(courierId, cancellationToken))?.Trim();
 
-        if (string.IsNullOrWhiteSpace(courierRegion) ||
-            !string.Equals(courierRegion.Trim(), order.ServiceRegion?.Trim(), StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(courierTag) &&
+            courierTag.StartsWith("OWNER:", StringComparison.OrdinalIgnoreCase) &&
+            Guid.TryParse(courierTag.Substring("OWNER:".Length), out var ownerId))
+        {
+            var belongsToShop = await dbContext.Restaurants
+                .AsNoTracking()
+                .AnyAsync(r => r.Id == order.RestaurantId && r.OwnerId == ownerId, cancellationToken);
+
+            if (!belongsToShop)
+                throw new UnauthorizedAccessException("Bu sipariş bağlı olduğunuz dükkana ait değil.");
+        }
+        else if (string.IsNullOrWhiteSpace(courierTag) ||
+            !string.Equals(courierTag, order.ServiceRegion?.Trim(), StringComparison.OrdinalIgnoreCase))
         {
             throw new UnauthorizedAccessException("Bu sipariş sizin hizmet bölgenize ait değil.");
         }
