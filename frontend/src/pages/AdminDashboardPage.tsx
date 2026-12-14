@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+﻿import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiClient } from '../api/client';
 import { SERVICE_REGIONS } from '../constants/regions';
 
@@ -26,7 +26,6 @@ export function AdminDashboardPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [actionId, setActionId] = useState<string | null>(null);
 
-  // Kayıt Ayarları (Müşteri & Kurye Kayıt Açma/Kapama)
   const [regSettings, setRegSettings] = useState<RegistrationSettings>({
     allowCustomerRegistration: false,
     allowCourierRegistration: false,
@@ -259,7 +258,6 @@ export function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* Kayıt Ekranı Rol İzinleri (Müşteri & Kurye Kaydı Açma / Kapama) */}
       <section className="mt-5 rounded-xl bg-white p-5 shadow-sm border border-gray-200">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
