@@ -1,0 +1,31 @@
+﻿<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body { font-family: system-ui, sans-serif; width: 320px; padding: 14px; background: #f9fafb; color: #111827; }
+    h2 { font-size: 15px; margin: 0 0 6px; color: #ea580c; }
+    p { font-size: 12px; color: #4b5563; margin: 0 0 12px; }
+    label { display: block; font-size: 11px; font-weight: 600; margin-bottom: 4px; }
+    input { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 12px; margin-bottom: 10px; }
+    button { width: 100%; background: #ea580c; color: white; border: none; padding: 8px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; }
+    button:hover { background: #c2410c; }
+    .status { margin-top: 8px; font-size: 11px; color: #059669; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h2>FoodDelivery Entegrasyon</h2>
+  <p>Dükkan panelinizden aldığınız Entegrasyon Anahtarını girin.</p>
+
+  <label>API Adresi</label>
+  <input id="apiUrl" type="text" placeholder="https://fooddelivery-api-xxxx.onrender.com" />
+
+  <label>Dükkan Entegrasyon Anahtarı</label>
+  <input id="apiKey" type="text" placeholder="fd_live_..." />
+
+  <button id="saveBtn">Ayarları Kaydet</button>
+  <div id="status" class="status"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
