@@ -15,6 +15,15 @@ const ORDER_STATUS_OPTIONS = [
 
 type OrderPeriodFilter = 'daily' | 'weekly' | 'monthly' | 'all';
 
+interface OwnerCourierDto {
+  id: string;
+  fullName: string;
+  email: string;
+  serviceRegion?: string | null;
+  isActive: boolean;
+  createdAtUtc: string;
+}
+
 export function OwnerDashboardPage() {
   const { lang } = useLanguage();
   const [restaurants, setRestaurants] = useState<RestaurantDto[]>([]);
@@ -61,6 +70,16 @@ export function OwnerDashboardPage() {
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [sendingPhoneOrder, setSendingPhoneOrder] = useState(false);
 
+  // Kuryelerim Yönetimi (Restoran Sahibinin Kendi Bölgesine Kilitli Kuryeler)
+  const [showCourierManagement, setShowCourierManagement] = useState(false);
+  const [myCouriers, setMyCouriers] = useState<OwnerCourierDto[]>([]);
+  const [loadingCouriers, setLoadingCouriers] = useState(false);
+  const [courierFullName, setCourierFullName] = useState('');
+  const [courierEmail, setCourierEmail] = useState('');
+  const [courierPassword, setCourierPassword] = useState('');
+  const [creatingCourier, setCreatingCourier] = useState(false);
+  const [courierActionId, setCourierActionId] = useState<string | null>(null);
+
   // Menü Yönetimi (Kategori & Ürün Ekleme / Düzenleme) Açılır/Kapanır Kontrolü
   const [showMenuManagement, setShowMenuManagement] = useState(false);
 
@@ -99,6 +118,18 @@ export function OwnerDashboardPage() {
     const found = ORDER_STATUS_OPTIONS.find((opt) => opt.value === normalized);
     if (!found) return normalized;
     return lang === 'tr' ? found.tr : found.en;
+  };
+
+  const loadMyCouriers = async () => {
+    setLoadingCouriers(true);
+    try {
+      const res = await apiClient.get<OwnerCourierDto[]>('/owner/couriers');
+      setMyCouriers(res.data ?? []);
+    } catch {
+      // Kurye listesi yüklenemezse sessiz geç
+    } finally {
+      setLoadingCouriers(false);
+    }
   };
 
   const syncOrders = async (notifyOnNew = false) => {
@@ -151,6 +182,7 @@ export function OwnerDashboardPage() {
         setPhoneCity(myRest.city || 'İstanbul');
         setPhoneDistrict(myRest.district || '');
         setShowNewRestaurant(false);
+        await loadMyCouriers();
       } else {
         setShowNewRestaurant(true);
       }
@@ -221,6 +253,88 @@ export function OwnerDashboardPage() {
     setSoundEnabled(next);
     if (next) {
       playNotificationChime();
+    }
+  };
+
+  const handleCreateCourier = async (e: FormEvent) => {
+    e.preventDefault();
+    setCreatingCourier(true);
+    setError(null);
+    setFeedback(null);
+
+    try {
+      const res = await apiClient.post('/owner/couriers', {
+        fullName: courierFullName.trim(),
+        email: courierEmail.trim(),
+        password: courierPassword,
+      });
+      setFeedback(
+        res.data?.message ||
+          (lang === 'tr'
+            ? `${courierFullName} kurye hesabı oluşturuldu.`
+            : `Courier ${courierFullName} created.`)
+      );
+      setCourierFullName('');
+      setCourierEmail('');
+      setCourierPassword('');
+      await loadMyCouriers();
+    } catch (err: any) {
+      setError(
+        err?.response?.data?.error ||
+          err?.response?.data?.message ||
+          (lang === 'tr' ? 'Kurye hesabı oluşturulamadı.' : 'Failed to create courier.')
+      );
+    } finally {
+      setCreatingCourier(false);
+    }
+  };
+
+  const handleToggleCourierStatus = async (courier: OwnerCourierDto) => {
+    setCourierActionId(courier.id);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await apiClient.put(`/owner/couriers/${courier.id}/toggle-status`);
+      setFeedback(
+        res.data?.message ||
+          (lang === 'tr' ? 'Kurye durumu güncellendi.' : 'Courier status updated.')
+      );
+      await loadMyCouriers();
+    } catch (err: any) {
+      setError(
+        err?.response?.data?.error ||
+          (lang === 'tr' ? 'Kurye durumu güncellenemedi.' : 'Failed to update courier status.')
+      );
+    } finally {
+      setCourierActionId(null);
+    }
+  };
+
+  const handleDeleteCourier = async (courier: OwnerCourierDto) => {
+    const confirmed = window.confirm(
+      lang === 'tr'
+        ? `${courier.fullName} (${courier.email}) kurye hesabını silmek istediğinize emin misiniz?`
+        : `Are you sure you want to delete courier ${courier.fullName}?`
+    );
+    if (!confirmed) return;
+
+    setCourierActionId(courier.id);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await apiClient.delete(`/owner/couriers/${courier.id}`);
+      setFeedback(
+        res.data?.message ||
+          (lang === 'tr' ? 'Kurye hesabı silindi.' : 'Courier deleted.')
+      );
+      await loadMyCouriers();
+    } catch (err: any) {
+      setError(
+        err?.response?.data?.error ||
+          (lang === 'tr' ? 'Kurye silinemedi.' : 'Failed to delete courier.')
+      );
+    } finally {
+      setCourierActionId(null);
     }
   };
 
@@ -495,7 +609,7 @@ export function OwnerDashboardPage() {
 
   const deliveredOrders = filteredOrders.filter((o) => normalizeStatus(o.status) === 'Delivered');
 
-  // Kurye ücreti hariç doğrudan ürün tutarları toplamı
+  // Doğrudan ürün tutarları toplamı
   const totalDeliveredProductAmount = deliveredOrders.reduce(
     (sum, o) => sum + (Number((o as any).subTotal) || 0),
     0
@@ -584,6 +698,24 @@ export function OwnerDashboardPage() {
 
               <button
                 type="button"
+                onClick={() => {
+                  const next = !showCourierManagement;
+                  setShowCourierManagement(next);
+                  if (next) loadMyCouriers();
+                }}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 transition"
+              >
+                {showCourierManagement
+                  ? lang === 'tr'
+                    ? 'Kurye Panelini Gizle'
+                    : 'Hide Couriers'
+                  : lang === 'tr'
+                  ? `🛵 Kuryelerim (${myCouriers.length})`
+                  : `🛵 My Couriers (${myCouriers.length})`}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setShowMenuManagement(!showMenuManagement)}
                 className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-700 transition"
               >
@@ -630,6 +762,178 @@ export function OwnerDashboardPage() {
         <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700 border border-red-200">
           {error}
         </div>
+      )}
+
+      {/* KURYELERİM YÖNETİM PANELİ (Restoran Sahibinin Kendi Bölgesine Kilitli) */}
+      {restaurants.length > 0 && showCourierManagement && (
+        <section className="rounded-xl bg-white p-6 shadow-sm border-2 border-blue-200 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">
+                {lang === 'tr'
+                  ? '🛵 Kuryelerim (Bölge İzoleli Kurye Yönetimi)'
+                  : '🛵 My Couriers (Region-Locked Courier Management)'}
+              </h2>
+              <p className="text-xs text-gray-500 mt-0.5">
+                {lang === 'tr'
+                  ? 'Buradan eklediğiniz kuryeler otomatik olarak yalnızca sizin hizmet bölgenize atanır ve diğer bölgelerin siparişlerini görmez.'
+                  : 'Couriers created here are automatically locked to your service region and cannot see orders from other regions.'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={loadMyCouriers}
+              className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+            >
+              ↻ {lang === 'tr' ? 'Listeyi Yenile' : 'Refresh'}
+            </button>
+          </div>
+
+          <form
+            onSubmit={handleCreateCourier}
+            className="rounded-xl bg-blue-50/60 p-4 border border-blue-200 space-y-3"
+          >
+            <h3 className="text-sm font-bold text-blue-950">
+              {lang === 'tr' ? '+ Yeni Kurye Hesabı Ekle' : '+ Add New Courier Account'}
+            </h3>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-700">
+                  {lang === 'tr' ? 'Kurye Ad Soyad' : 'Courier Full Name'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={courierFullName}
+                  onChange={(e) => setCourierFullName(e.target.value)}
+                  placeholder={lang === 'tr' ? 'Örn: Ali Yılmaz' : 'e.g. John Smith'}
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700">
+                  {lang === 'tr' ? 'Giriş E-postası' : 'Login Email'}
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={courierEmail}
+                  onChange={(e) => setCourierEmail(e.target.value)}
+                  placeholder="kurye@restoran.com"
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-700">
+                  {lang === 'tr' ? 'Şifre (En az 6 karakter)' : 'Password (Min 6 chars)'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={6}
+                  value={courierPassword}
+                  onChange={(e) => setCourierPassword(e.target.value)}
+                  placeholder="Geçici şifre"
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={creatingCourier}
+                className="rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {creatingCourier
+                  ? lang === 'tr'
+                    ? 'Kurye Oluşturuluyor...'
+                    : 'Creating Courier...'
+                  : lang === 'tr'
+                  ? '✓ Kuryeyi Oluştur ve Aktif Et'
+                  : '✓ Create & Activate Courier'}
+              </button>
+            </div>
+          </form>
+
+          {loadingCouriers ? (
+            <p className="text-xs text-gray-500">
+              {lang === 'tr' ? 'Kuryeler yükleniyor...' : 'Loading couriers...'}
+            </p>
+          ) : myCouriers.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-gray-200 bg-gray-50 p-5 text-center text-xs text-gray-500">
+              {lang === 'tr'
+                ? 'Hizmet bölgenize tanımlı kurye bulunmuyor. Yukarıdaki formdan kendi kuryenizi ekleyebilirsiniz.'
+                : 'No couriers assigned to your region yet. Add your first courier above.'}
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
+              {myCouriers.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-4"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-gray-900">{c.fullName}</span>
+                      {c.serviceRegion && (
+                        <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-semibold text-blue-800">
+                          📍 {c.serviceRegion}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          c.isActive
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {c.isActive
+                          ? lang === 'tr'
+                            ? 'Aktif'
+                            : 'Active'
+                          : lang === 'tr'
+                          ? 'Pasif'
+                          : 'Inactive'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-0.5">{c.email}</p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={courierActionId === c.id}
+                      onClick={() => handleToggleCourierStatus(c)}
+                      className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      {c.isActive
+                        ? lang === 'tr'
+                          ? '⏸ Pasife Al'
+                          : '⏸ Deactivate'
+                        : lang === 'tr'
+                        ? '▶ Aktif Et'
+                        : '▶ Activate'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={courierActionId === c.id}
+                      onClick={() => handleDeleteCourier(c)}
+                      className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                    >
+                      🗑 {lang === 'tr' ? 'Sil' : 'Delete'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* TELEFON SİPARİŞİ OLUŞTUR & KURYEYE GÖNDER */}
@@ -1371,7 +1675,6 @@ export function OwnerDashboardPage() {
               const currentStatus = normalizeStatus(order.status);
               const isLocked = currentStatus === 'Delivered' || currentStatus === 'Cancelled';
               const productAmount = Number((order as any).subTotal) || 0;
-              const deliveryFeeAmount = Number((order as any).deliveryFee) || 0;
 
               return (
                 <div key={order.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -1383,10 +1686,7 @@ export function OwnerDashboardPage() {
                           : `Order #${order.id.slice(0, 8)}`)}{' '}
                       —{' '}
                       <span className="text-orange-700 font-semibold">
-                        {lang === 'tr' ? 'Ürün' : 'Items'}: ₺{productAmount.toFixed(2)}
-                      </span>
-                      <span className="text-xs text-gray-500 ml-1.5">
-                        ({lang === 'tr' ? 'Kurye' : 'Delivery'}: ₺{deliveryFeeAmount.toFixed(2)})
+                        {lang === 'tr' ? 'Tutar' : 'Amount'}: ₺{productAmount.toFixed(2)}
                       </span>
                     </p>
                     <p className="text-xs text-gray-500">
