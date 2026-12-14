@@ -1,20 +1,27 @@
 ﻿{
   "manifest_version": 3,
-  "name": "FoodDelivery - Platform Sipariş Aktarıcı",
-  "version": "1.0.0",
-  "description": "Trendyol Yemek ve Yemeksepeti siparişlerini otomatik olarak FoodDelivery kurye sistemine aktarır.",
-  "permissions": ["storage", "activeTab"],
+  "name": "FoodDelivery - Otomatik Sipariş Aktarıcı",
+  "version": "2.0.0",
+  "description": "Trendyol Yemek ve Yemeksepeti siparişlerini sıfır ayarla FoodDelivery kurye sistemine aktarır.",
+  "permissions": ["storage"],
   "host_permissions": [
     "https://*.trendyol.com/*",
     "https://*.yemeksepeti.com/*",
-    "https://*.onrender.com/*",
-    "http://localhost:*/*"
+    "https://food-delivery-puce-mu.vercel.app/*",
+    "https://fooddelivery-api-e24a.onrender.com/*"
   ],
   "action": {
     "default_popup": "popup.html",
     "default_title": "FoodDelivery Sipariş Aktarıcı"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://food-delivery-puce-mu.vercel.app/*"
+      ],
+      "js": ["auth-sync.js"],
+      "run_at": "document_idle"
+    },
     {
       "matches": [
         "https://*.trendyol.com/*",

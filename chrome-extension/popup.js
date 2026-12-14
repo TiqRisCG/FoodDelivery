@@ -1,19 +1,10 @@
 ﻿document.addEventListener("DOMContentLoaded", () => {
-  const apiUrlInput = document.getElementById("apiUrl");
-  const apiKeyInput = document.getElementById("apiKey");
-  const statusEl = document.getElementById("status");
-
-  chrome.storage.local.get(["fdApiUrl", "fdApiKey"], (res) => {
-    apiUrlInput.value = res.fdApiUrl || "";
-    apiKeyInput.value = res.fdApiKey || "";
-  });
-
-  document.getElementById("saveBtn").addEventListener("click", () => {
-    const fdApiUrl = apiUrlInput.value.trim().replace(/\/+$/, "");
-    const fdApiKey = apiKeyInput.value.trim();
-
-    chrome.storage.local.set({ fdApiUrl, fdApiKey }, () => {
-      statusEl.textContent = "✓ Kaydedildi! Platform sayfasını yenileyebilirsiniz.";
-    });
+  const box = document.getElementById("box");
+  chrome.storage.local.get(["fdApiKey", "fdRestaurantName"], (res) => {
+    if (res.fdApiKey) {
+      box.innerHTML = `<div class="ok">✓ Bağlı Dükkan: ${res.fdRestaurantName || "Aktif"}</div><div style="font-size:11px;color:#6b7280;margin-top:4px;">Trendyol ve Yemeksepeti siparişleri doğrudan kuryenize iletilmeye hazır.</div>`;
+    } else {
+      box.innerHTML = `<div class="warn">⚠ Henüz Dükkan Eşleşmedi</div><div style="font-size:11px;color:#4b5563;margin-top:4px;">Lütfen bir sekmede <b>food-delivery-puce-mu.vercel.app</b> adresinden restoran hesabınızla giriş yapın; otomatik bağlanacaktır.</div>`;
+    }
   });
 });
