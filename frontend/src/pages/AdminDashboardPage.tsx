@@ -12,6 +12,11 @@ interface ManagedUser {
   createdAtUtc: string;
 }
 
+interface RegistrationSettings {
+  allowCustomerRegistration: boolean;
+  allowCourierRegistration: boolean;
+}
+
 type AdminTab = 'pending' | 'RestaurantOwner' | 'Courier' | 'Customer';
 
 export function AdminDashboardPage() {
@@ -20,6 +25,13 @@ export function AdminDashboardPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>('pending');
   const [searchQuery, setSearchQuery] = useState('');
   const [actionId, setActionId] = useState<string | null>(null);
+
+  // Kayıt Ayarları (Müşteri & Kurye Kayıt Açma/Kapama)
+  const [regSettings, setRegSettings] = useState<RegistrationSettings>({
+    allowCustomerRegistration: false,
+    allowCourierRegistration: false,
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newFullName, setNewFullName] = useState('');
@@ -36,8 +48,16 @@ export function AdminDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiClient.get<ManagedUser[]>('/admin/users');
-      setUsers(res.data ?? []);
+      const [usersRes, settingsRes] = await Promise.all([
+        apiClient.get<ManagedUser[]>('/admin/users'),
+        apiClient.get<RegistrationSettings>('/Auth/registration-settings').catch(() => ({
+          data: { allowCustomerRegistration: false, allowCourierRegistration: false },
+        })),
+      ]);
+      setUsers(usersRes.data ?? []);
+      if (settingsRes.data) {
+        setRegSettings(settingsRes.data);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Kullanıcı listesi yüklenemedi.');
     } finally {
@@ -48,6 +68,28 @@ export function AdminDashboardPage() {
   useEffect(() => {
     fetchUsers();
   }, [fetchUsers]);
+
+  const handleToggleRegistrationSetting = async (key: keyof RegistrationSettings) => {
+    const updated: RegistrationSettings = {
+      ...regSettings,
+      [key]: !regSettings[key],
+    };
+
+    setSavingSettings(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await apiClient.put<RegistrationSettings>('/Auth/registration-settings', updated);
+      setRegSettings(res.data ?? updated);
+      const label = key === 'allowCustomerRegistration' ? 'Müşteri kaydı' : 'Kurye kaydı';
+      const stateText = updated[key] ? 'AKTİF edildi' : 'PASİFE alındı';
+      setMessage(`${label} ${stateText}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kayıt ayarı güncellenemedi.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const handleCreateUser = async (e: FormEvent) => {
     e.preventDefault();
@@ -216,6 +258,56 @@ export function AdminDashboardPage() {
           </button>
         </div>
       </div>
+
+      {/* Kayıt Ekranı Rol İzinleri (Müşteri & Kurye Kaydı Açma / Kapama) */}
+      <section className="mt-5 rounded-xl bg-white p-5 shadow-sm border border-gray-200">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-sm font-bold text-gray-900">
+              Kayıt Ekranı Rol Ayarları (/auth)
+            </h2>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Pasife alınan hesap türleri kayıt sayfasında gizlenir; restoran sahipleri kendi panellerinden kurye eklemeye devam edebilir.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={() => handleToggleRegistrationSetting('allowCustomerRegistration')}
+              className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                regSettings.allowCustomerRegistration
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+              }`}
+            >
+              <span>
+                {regSettings.allowCustomerRegistration
+                  ? '✓ Müşteri Kaydı: AKTİF'
+                  : '✕ Müşteri Kaydı: PASİF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={() => handleToggleRegistrationSetting('allowCourierRegistration')}
+              className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                regSettings.allowCourierRegistration
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                  : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+              }`}
+            >
+              <span>
+                {regSettings.allowCourierRegistration
+                  ? '✓ Genel Kurye Kaydı: AKTİF'
+                  : '✕ Genel Kurye Kaydı: PASİF'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       {showCreateForm && (
         <form

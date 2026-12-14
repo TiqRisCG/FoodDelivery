@@ -1,7 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { SERVICE_REGIONS } from '../constants/regions';
+
+interface RegistrationSettings {
+  allowCustomerRegistration: boolean;
+  allowCourierRegistration: boolean;
+}
 
 function getRoleFromStoredToken(): string | null {
   const token = localStorage.getItem('accessToken');
@@ -25,14 +31,39 @@ export function AuthPage() {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState('Customer');
+  const [role, setRole] = useState('RestaurantOwner');
   const [serviceRegion, setServiceRegion] = useState<string>(SERVICE_REGIONS[0]);
+  const [regSettings, setRegSettings] = useState<RegistrationSettings>({
+    allowCustomerRegistration: false,
+    allowCourierRegistration: false,
+  });
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const { login, register } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    apiClient
+      .get<RegistrationSettings>('/Auth/registration-settings')
+      .then((res) => {
+        if (!res.data) return;
+        setRegSettings(res.data);
+
+        const availableRoles: string[] = [];
+        if (res.data.allowCustomerRegistration) availableRoles.push('Customer');
+        availableRoles.push('RestaurantOwner');
+        if (res.data.allowCourierRegistration) availableRoles.push('Courier');
+
+        if (!availableRoles.includes(role)) {
+          setRole(availableRoles[0] ?? 'RestaurantOwner');
+        }
+      })
+      .catch(() => {
+        setRole('RestaurantOwner');
+      });
+  }, []);
 
   const needsRegion = role === 'Courier' || role === 'RestaurantOwner';
 
@@ -128,9 +159,13 @@ export function AuthPage() {
                   onChange={(e) => setRole(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-orange-500 focus:outline-none bg-white"
                 >
-                  <option value="Customer">Müşteri</option>
+                  {regSettings.allowCustomerRegistration && (
+                    <option value="Customer">Müşteri</option>
+                  )}
                   <option value="RestaurantOwner">Restoran Sahibi</option>
-                  <option value="Courier">Kurye</option>
+                  {regSettings.allowCourierRegistration && (
+                    <option value="Courier">Kurye</option>
+                  )}
                 </select>
               </div>
 
